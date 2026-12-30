@@ -1,0 +1,66 @@
+name: iOS unsigned IPA
+
+on:
+  workflow_dispatch:
+    inputs:
+      edition:
+        description: "构建版本：languo=蓝果鉴 / hongguo=红果鉴 / all=真果鉴"
+        default: "languo"
+      flutter_version:
+        description: "Flutter tag（默认仓 source 对应版本）"
+        default: "3.47.4"
+      runner:
+        description: "runner 标签（macos-15-intel 已验证可秒分配）"
+        default: "macos-15-intel"
+
+jobs:
+  build:
+    runs-on: ${{ inputs.runner || 'macos-15-intel' }}
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Toolchain info
+        run: |
+          sw_vers
+          uname -m
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+          python3 --version
+          pod --version
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.24.1"
+          cache: false
+
+      - name: Install Flutter
+        env:
+          FLUTTER_VERSION: ${{ inputs.flutter_version }}
+        run: |
+          set -euo pipefail
+          git clone --depth 1 --branch "$FLUTTER_VERSION" https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/flutter/bin/flutter" --version
+
+      - name: Precache iOS engine artifacts
+        run: |
+          set -euo pipefail
+          flutter precache --ios
+          ls -d "$RUNNER_TEMP/flutter/bin/cache/artifacts/engine/ios"
+
+      - name: Build unsigned IPA
+        env:
+          EDITION: ${{ inputs.edition }}
+          GOPROXY: "https://proxy.golang.org,direct"
+        run: |
+          set -euo pipefail
+          python3 scripts/build_ios.py --edition "$EDITION"
+          ls -lh dist/ios
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ios-ipa-${{ inputs.edition }}
+          path: dist/ios/*.ipa
+          if-no-files-found: error
+          retention-days: 7
